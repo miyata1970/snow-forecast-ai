@@ -469,18 +469,39 @@ def build_feature_row(hist_medians, amedas_data, day_info):
 
     return row
 
+FALLBACK_MODELS = {
+    'kamiichi_snow': (('hakuba_snow', 0.4), ('otari_snow', 0.3), ('nou_snow', 0.3)),
+    'ashikura_snow': (('hakuba_snow', 0.4), ('otari_snow', 0.3), ('nou_snow', 0.3)),
+    'miyamae_snow': (('shirakawa_snow', 0.4), ('nagataki_snow', 0.3), ('hakuba_snow', 0.3)),
+    'hirugano_snow': (('nagataki_snow', 0.6), ('shirakawa_snow', 0.4)),
+}
+
+def _resolve_model_list(models, raw_models):
+    resolved = []
+    for m_key, weight in raw_models:
+        if m_key in models:
+            resolved.append((m_key, weight))
+        elif m_key in FALLBACK_MODELS:
+            for fb_key, fb_w in FALLBACK_MODELS[m_key]:
+                if fb_key in models:
+                    resolved.append((fb_key, weight * fb_w))
+    if not resolved and 'hakuba_snow' in models:
+        resolved.append(('hakuba_snow', 1.0))
+    return resolved
+
 def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
     timeline = extract_forecast_timeline(forecasts, area_cfg.get('office'), area_cfg.get('area_idx', 0))
     elev_diff = area_cfg.get('elev', 1000) - area_cfg.get('base_elev', 500)
     lapse_temp = -0.006 * elev_diff
     elev_gain = area_cfg.get('elev_gain', 1.0)
     snow_type = area_cfg.get('snow_type', 'neutral')
+    active_models = _resolve_model_list(models, area_cfg.get('models', ()))
 
     results = list()
     for day_info in timeline:
         feat_dict = build_feature_row(hist_medians, amedas_data, day_info)
         raw_snow = 0.0
-        for m_key, weight in area_cfg.get('models', ()):
+        for m_key, weight in active_models:
             m_pack = models.get(m_key)
             if not m_pack:
                 continue
@@ -490,6 +511,7 @@ def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
 
             pred_val = max(0.0, float(safe_get(mdl.predict(x_vec), 0, 0.0)))
             raw_snow += pred_val * weight
+
 
         alt_t_mean = day_info.get('t_mean', 0.0) + lapse_temp
         alt_t_min = day_info.get('t_min', 0.0) + lapse_temp
