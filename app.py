@@ -284,8 +284,7 @@ def main():
                 ws_tmp.spreadsheet.share('miyata1970@gmail.com', perm_type='user', role='writer', notify=False)
                 st.link_button('📊 Googleスプレッドシート（snow_forecast_log）を直接開く', ws_tmp.spreadsheet.url)
         except Exception:
-        pass
-
+            pass
 
         st.subheader('過去の予測と実況の答え合わせ')
         if verified:
