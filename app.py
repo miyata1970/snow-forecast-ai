@@ -182,14 +182,18 @@ def main():
         base_upper = ua.analyze_upper_air_from_jma(amedas_data, forecasts, 36.70)
         upper_cache[round(36.70, 1)] = base_upper
 
+              bias_factors, bias_info = lg.compute_area_bias_factors()
+
         living_rows = {}
         for l_cfg in v2.LIVING_AREAS:
-            days = predict_with_upper_air(models, hist_medians, amedas_data, forecasts, l_cfg, upper_cache)
+            b_fac = bias_factors.get(l_cfg.get('name'), 1.0)
+            days = predict_with_upper_air(models, hist_medians, amedas_data, forecasts, l_cfg, upper_cache, b_fac)
             living_rows[l_cfg.get('name')] = (l_cfg.get('elev'), days)
 
         bc_rows = {}
         for m_cfg in v2.MOUNTAIN_AREAS:
-            days = predict_with_upper_air(models, hist_medians, amedas_data, forecasts, m_cfg, upper_cache)
+            b_fac = bias_factors.get(m_cfg.get('name'), 1.0)
+            days = predict_with_upper_air(models, hist_medians, amedas_data, forecasts, m_cfg, upper_cache, b_fac)
             bc_rows[m_cfg.get('name')] = (m_cfg.get('elev'), days)
 
         all_rows = {**living_rows, **bc_rows}
