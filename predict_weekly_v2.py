@@ -321,14 +321,14 @@ def extract_forecast_timeline(forecasts, office_key, area_idx):
     wts0 = safe_get(weekly_ts, 0, {})
     wts1 = safe_get(weekly_ts, 1, {})
 
-    w_dates = list(wts0.get('timeDefines', ()))
+     w_dates = list(wts0.get('timeDefines', ()))
     wareas0 = wts0.get('areas', ())
-    wa0 = safe_get(wareas0, area_idx, safe_get(wareas0, 0, {}))
+    wa0 = _pick_valid_area(wareas0, area_idx, 'pops')
     w_pops = list(wa0.get('pops', ()))
     w_rels = list(wa0.get('reliabilities', ()))
 
-    wareas1 = wts1.get('areas', ())
-    wa1 = safe_get(wareas1, area_idx, safe_get(wareas1, 0, {}))
+     wareas1 = wts1.get('areas', ())
+    wa1 = _pick_valid_area(wareas1, area_idx, 'tempsMin')
     w_tmins = list(wa1.get('tempsMin', ()))
     w_tmaxs = list(wa1.get('tempsMax', ()))
 
