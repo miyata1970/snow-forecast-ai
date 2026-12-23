@@ -1,6 +1,8 @@
 import os
 import pickle
+import numpy as np
 import pandas as pd
+from sklearn.ensemble import GradientBoostingRegressor
 import streamlit as st
 import predict_weekly_v2 as v2
 import upper_air_v3 as ua
@@ -15,10 +17,99 @@ st.set_page_config(
 )
 
 
+def _dir_to_deg(val):
+    dirs = {
+        '北': 0, '北北東': 22.5, '北東': 45, '東北東': 67.5,
+        '東': 90, '東南東': 112.5, '南東': 135, '南南東': 157.5,
+        '南': 180, '南南西': 202.5, '南西': 225, '西南西': 247.5,
+        '西': 270, '西北西': 292.5, '北西': 315, '北北西': 337.5,
+    }
+    s = str(val).strip()
+    return dirs.get(s, np.nan)
+
+
+def _train_models_from_csv():
+    df = pd.read_csv('weather_history_10years_v2.csv')
+    df['date_dt'] = pd.to_datetime(df.get('date'))
+    df = df.sort_values('date_dt').reset_index(drop=True)
+
+    if 'hachijo_press' in df.columns and 'wajima_press' in df.columns:
+        df['press_diff_wajima_hachijo'] = df.get('hachijo_press') - df.get('wajima_press')
+    if 'hachijo_press' in df.columns and 'takada_press' in df.columns:
+        df['press_diff_takada_hachijo'] = df.get('hachijo_press') - df.get('takada_press')
+
+    for st_name in ('wajima', 'takada', 'hachijo', 'karuizawa'):
+        if f'{st_name}_wind_dir' in df.columns and f'{st_name}_wind_spd' in df.columns:
+            deg = df.get(f'{st_name}_wind_dir').map(_dir_to_deg)
+            rad = np.deg2rad(deg.fillna(0))
+            wspd = pd.to_numeric(df.get(f'{st_name}_wind_spd'), errors='coerce').fillna(0)
+            df[f'{st_name}_u_wind'] = -wspd * np.sin(rad)
+            df[f'{st_name}_v_wind'] = -wspd * np.cos(rad)
+
+    exclude_suffixes = ('_snow', '_wind_dir')
+    base_features = [
+        c for c in df.columns
+        if c not in ('date', 'date_dt') and not c.endswith(exclude_suffixes)
+    ]
+
+    lag_dict = {}
+    for lag in (1, 2, 3):
+        for col in base_features:
+            shifted = df.get(col).shift(lag)
+            valid_mask = (df.get('date_dt') - df.get('date_dt').shift(lag)).dt.days == lag
+            lag_dict[f'{col}_lag{lag}'] = np.where(valid_mask, shifted, np.nan)
+
+    feat_df = pd.concat((df.loc[:, base_features], pd.DataFrame(lag_dict, index=df.index)), axis=1)
+    feat_df = feat_df.dropna(axis=1, how='all')
+    feat_df = feat_df.fillna(feat_df.median()).fillna(0.0)
+    feature_cols = list(feat_df.columns)
+
+    target_cols = [
+        c for c in df.columns
+        if c.endswith('_snow') and not c.startswith(('wajima', 'takada', 'hachijo'))
+    ]
+    models = {}
+
+    for t_col in target_cols:
+        y = df.get(t_col).fillna(0).values
+        if np.sum(y > 0) < 15:
+            continue
+
+        model = GradientBoostingRegressor(
+            n_estimators=250,
+            learning_rate=0.05,
+            max_depth=4,
+            subsample=0.8,
+            random_state=42
+        )
+        model.fit(feat_df, y)
+        models[t_col] = {
+            'model': model,
+            'features': feature_cols,
+        }
+
+    try:
+        with open('snow_models_v2.pkl', 'wb') as f:
+            pickle.dump(models, f)
+    except Exception:
+        pass
+
+    return models
+
+
 @st.cache_resource
 def load_ml_assets():
-    with open('snow_models_v2.pkl', 'rb') as f:
-        models = pickle.load(f)
+    models = None
+    if os.path.exists('snow_models_v2.pkl'):
+        try:
+            with open('snow_models_v2.pkl', 'rb') as f:
+                models = pickle.load(f)
+        except Exception:
+            models = None
+
+    if models is None:
+        models = _train_models_from_csv()
+
     hist_medians = v2.load_hist_medians()
     return models, hist_medians
 
@@ -84,8 +175,8 @@ def main():
     if st.button('🔄 最新気象データに更新'):
         st.cache_data.clear()
 
-    models, hist_medians = load_ml_assets()
-    with st.spinner('気象庁アメダス・週間予報・高層寒気＆大雪パターンを解析中...'):
+    with st.spinner('AIモデルの準備・気象庁データの解析を実行中...'):
+        models, hist_medians = load_ml_assets()
         amedas_data, obs_time = v2.fetch_latest_amedas()
         forecasts = v2.fetch_jma_forecasts()
         upper_cache = {}
@@ -169,18 +260,3 @@ def main():
                 '日付': d_str[5:],
                 'パターン判定': info.get('pattern_label', '-'),
                 '850hPa気温': f"{info.get('t850'):.1f}℃" if info.get('t850') is not None else '-',
-                '850hPa風': f"{info.get('dir_txt', '-')} ({info.get('wspd850'):.1f}m/s)" if info.get('wspd850') is not None else '-',
-                '500hPa寒気': f"{info.get('t500'):.1f}℃" if info.get('t500') is not None else '-',
-            })
-        st.dataframe(pd.DataFrame(u_rows), use_container_width=True, hide_index=True)
-
-        st.subheader('過去の予測と実況の答え合わせ')
-        if verified:
-            v_df = pd.DataFrame(verified, columns=['エリア', '何日前予測', '予測(cm)', '実況(cm)', '誤差(cm)'])
-            st.dataframe(v_df, use_container_width=True, hide_index=True)
-        else:
-            st.info('本日の実況突合データはまだありません（次回以降、対象日にアクセスすると自動表示されます）。')
-
-
-if __name__ == '__main__':
-    main()
