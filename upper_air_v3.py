@@ -1,5 +1,5 @@
+from datetime import datetime, timedelta
 import math
-from datetime import datetime
 
 AREA_COORDS = {
     '長野市（市街地）': (36.65, 138.19),
@@ -47,12 +47,12 @@ def _safe_val(arr):
 def _deg_to_dir(deg):
     if deg is None:
         return '-'
-    dirs = ['北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東',
-            '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西']
+    dirs = [
+        '北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東',
+        '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西',
+    ]
     idx = int((deg + 11.25) / 22.5) % 16
     return dirs[idx]
-
-
 def analyze_upper_air_from_jma(amedas_data, forecasts, target_lat=36.70):
     wajima = amedas_data.get('56227', {})
     hachijo = amedas_data.get('44263', {})
@@ -63,34 +63,30 @@ def analyze_upper_air_from_jma(amedas_data, forecasts, target_lat=36.70):
     p_hachijo = _safe_val(hachijo.get('normalPressure')) or _safe_val(hachijo.get('pressure'))
     diff_wh = round(p_wajima - p_hachijo, 1) if (p_wajima and p_hachijo) else 0.0
 
-    # 糸魚川・寺泊の沿岸風実況（長野市大雪判定用）
     w_ito = _safe_val(itoigawa.get('wind')) or 0.0
     w_ter = _safe_val(teradomari.get('wind')) or 0.0
     coast_wind_max = max(w_ito, w_ter)
 
-    # 輪島地上気温から850hPa・500hPa気温を推定
     t_wajima = _safe_val(wajima.get('temp'))
     base_t850 = round(t_wajima - 8.5, 1) if t_wajima is not None else -6.0
     base_t500 = round(base_t850 - 24.5, 1)
 
-    # 気圧傾度から風向・風速を推定
     if diff_wh >= 12.0:
-        wdir_deg = 315.0  # 北西
+        wdir_deg = 315.0
         wspd850 = round(14.0 + (diff_wh - 12.0) * 0.8, 1)
     elif diff_wh >= 6.0:
-        wdir_deg = 290.0  # 西北西
+        wdir_deg = 290.0
         wspd850 = round(9.0 + (diff_wh - 6.0) * 0.8, 1)
     elif diff_wh >= 1.0:
-        wdir_deg = 270.0  # 西
+        wdir_deg = 270.0
         wspd850 = round(6.0 + diff_wh * 0.5, 1)
     elif diff_wh <= -4.0:
-        wdir_deg = 90.0   # 南岸低気圧（東〜北東気流）
+        wdir_deg = 90.0
         wspd850 = round(8.0 + abs(diff_wh) * 0.6, 1)
     else:
         wdir_deg = 320.0
         wspd850 = 6.0
 
-    # 気象台ルールに基づく大雪パターン判定
     pattern_code = 'normal'
     pattern_label = '通常冬型・標準'
 
@@ -111,16 +107,9 @@ def analyze_upper_air_from_jma(amedas_data, forecasts, target_lat=36.70):
         pattern_code = 'iiyama_heavy'
         pattern_label = '北東部局地型（飯山線・季節風衰弱期）'
 
-       result = {}
-    from datetime import timedelta
+    result = {}
     today = datetime.now().date()
     dates = [(today + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(7)]
-
-    nagano_fc = forecasts.get('200000', {})
-    dates = nagano_fc.get('dates', [])
-    if not dates:
-        today_str = datetime.now().strftime('%Y-%m-%d')
-        dates = [today_str]
 
     for idx, d_str in enumerate(dates):
         decay = max(0.5, 1.0 - idx * 0.12)
@@ -157,7 +146,7 @@ def calc_upper_air_multiplier(u_info, snow_type='neutral', area_name=''):
         elif grp == 'oito':
             mult = 1.15
     elif p_code == 'iiyama_heavy':
-        if grp == 'iiyama':
+        if grp in ('iiyama',):
             mult = 1.30
         elif grp in ('oito', 'nagano_city'):
             mult = 0.85
