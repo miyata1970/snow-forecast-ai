@@ -114,7 +114,7 @@ def load_ml_assets():
     return models, hist_medians
 
 
-def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cfg, upper_cache):
+def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cfg, upper_cache, bias_factor=1.0):
     name = area_cfg.get('name')
     lat, _ = ua.AREA_COORDS.get(name, (36.70, 137.83))
     key = round(lat, 1)
@@ -128,7 +128,7 @@ def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cf
     for idx, d in enumerate(res_days):
         u_info = u_days.get(d.get('date'))
         mult = ua.calc_upper_air_multiplier(u_info, snow_type, name)
-        new_snow = round(d.get('snow', 0.0) * mult, 1)
+        new_snow = round(d.get('snow', 0.0) * mult * bias_factor, 1)
         d['snow'] = new_snow
 
         if idx <= 2:
