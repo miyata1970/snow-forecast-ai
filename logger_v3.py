@@ -49,21 +49,25 @@ def _get_gspread_worksheet():
         'https://googleapis.com',
         'https://googleapis.com',
     ]
-    creds = None
+    info = None
     try:
         import streamlit as st
         if 'gcp_service_account' in st.secrets:
-            creds = Credentials.from_service_account_info(
-                dict(st.secrets['gcp_service_account']), scopes=scopes
-            )
+            info = dict(st.secrets['gcp_service_account'])
     except Exception:
         pass
 
-    if creds is None and os.path.exists(LOCAL_KEY_FILE):
-        creds = Credentials.from_service_account_file(LOCAL_KEY_FILE, scopes=scopes)
+    if info is not None:
+        creds = Credentials.from_service_account_info(info).with_scopes(scopes)
+        client = gspread.authorize(creds)
+        return client.open(SHEET_NAME).sheet1
 
-    if creds is None:
-        return None
+    if os.path.exists(LOCAL_KEY_FILE):
+        creds = Credentials.from_service_account_file(LOCAL_KEY_FILE).with_scopes(scopes)
+        client = gspread.authorize(creds)
+        return client.open(SHEET_NAME).sheet1
+
+    return None
 
     client = gspread.authorize(creds)
     sh = client.open(SHEET_NAME)
