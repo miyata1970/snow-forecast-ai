@@ -54,13 +54,13 @@ def _deg_to_dir(deg):
 
 
 def analyze_upper_air_from_jma(amedas_data, forecasts, target_lat=36.70):
-    wajima = amedas_data.get('47600', {})
-    hachijo = amedas_data.get('47678', {})
+    wajima = amedas_data.get('56227', {})
+    hachijo = amedas_data.get('44263', {})
     itoigawa = amedas_data.get('54236', {})
     teradomari = amedas_data.get('54181', {})
 
-    p_wajima = _safe_val(wajima.get('pressure')) or _safe_val(wajima.get('normalPressure'))
-    p_hachijo = _safe_val(hachijo.get('pressure')) or _safe_val(hachijo.get('normalPressure'))
+    p_wajima = _safe_val(wajima.get('normalPressure')) or _safe_val(wajima.get('pressure'))
+    p_hachijo = _safe_val(hachijo.get('normalPressure')) or _safe_val(hachijo.get('pressure'))
     diff_wh = round(p_wajima - p_hachijo, 1) if (p_wajima and p_hachijo) else 0.0
 
     # 糸魚川・寺泊の沿岸風実況（長野市大雪判定用）
@@ -111,7 +111,11 @@ def analyze_upper_air_from_jma(amedas_data, forecasts, target_lat=36.70):
         pattern_code = 'iiyama_heavy'
         pattern_label = '北東部局地型（飯山線・季節風衰弱期）'
 
-    result = {}
+       result = {}
+    from datetime import timedelta
+    today = datetime.now().date()
+    dates = [(today + timedelta(days=i)).strftime('%Y-%m-%d') for i in range(7)]
+
     nagano_fc = forecasts.get('200000', {})
     dates = nagano_fc.get('dates', [])
     if not dates:
