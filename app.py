@@ -169,7 +169,7 @@ def build_summary_df(rows_dict, show_rel=True, check_alert=False):
 
 
 def main():
-    st.title('🏔️ 広域BC ＆ 長野市・飯綱原 積雪予報AI (v3.7 Web)')
+    st.title('🏔️ 積雪予報AI (v3.7 Web)')
 
     if st.button('🔄 最新気象データに更新'):
         st.cache_data.clear()
