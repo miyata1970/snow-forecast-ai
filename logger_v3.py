@@ -146,7 +146,18 @@ def update_and_verify_log(amedas_data, obs_time, all_rows):
             for row in records:
                 key = (str(row.get('run_date')), str(row.get('target_date')), str(row.get('area_name')))
                 existing[key] = {k: str(row.get(k, '')) for k in fieldnames}
-            storage_status = 'Googleスプレッドシート自動同期済'
+    if ws is not None:
+        try:
+            records = ws.get_all_records()
+            for row in records:
+                key = (str(row.get('run_date')), str(row.get('target_date')), str(row.get('area_name')))
+                existing[key] = {k: str(row.get(k, '')) for k in fieldnames}
+            sheet_url = ws.spreadsheet.url
+            storage_status = f'[Googleスプレッドシート]({sheet_url}) 自動同期済'
+        except Exception as e:
+            ws = None
+            storage_status = f'ローカルCSV保存 (Sheets読込エラー: {e})'
+
         except Exception as e:
             ws = None
             storage_status = f'ローカルCSV保存 (Sheets読込エラー: {e})'
