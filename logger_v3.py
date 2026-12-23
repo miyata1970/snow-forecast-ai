@@ -156,3 +156,54 @@ def update_and_verify_log(amedas_data, obs_time, all_rows):
             storage_status = f'ローカルCSV保存 (Sheets書込エラー: {e})'
 
     return len(sorted_rows), verified_pairs, storage_status
+    
+def compute_area_bias_factors(min_samples=3):
+    """
+    蓄積されたログ(CSV/メモリ)の pred_snow と actual_snow24h から
+    山域ごとの補正倍率(0.60〜1.50)を自動計算する。
+    """
+    if not os.path.exists(LOG_FILE):
+        return {}, {}
+
+    stats = {}
+    with open(LOG_FILE, 'r', encoding='utf-8-sig', newline='') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            act_str = str(row.get('actual_snow24h', '')).strip()
+            pred_str = str(row.get('pred_snow', '')).strip()
+            if act_str == '' or pred_str == '':
+                continue
+            try:
+                act = float(act_str)
+                pred = float(pred_str)
+            except ValueError:
+                continue
+
+            # 予測も実況も0cmの日は除外（降雪時の傾向のみ学習）
+            if act <= 0.0 and pred <= 0.0:
+                continue
+
+            a_name = row.get('area_name')
+            if a_name not in stats:
+                stats[a_name] = {'pred_sum': 0.0, 'act_sum': 0.0, 'count': 0}
+            stats[a_name]['pred_sum'] += pred
+            stats[a_name]['act_sum'] += act
+            stats[a_name]['count'] += 1
+
+    bias_factors = {}
+    bias_info = {}
+    for a_name, d in stats.items():
+        cnt = d['count']
+        if cnt < min_samples or d['pred_sum'] < 1.0:
+            continue
+        raw_ratio = d['act_sum'] / d['pred_sum']
+        clipped_ratio = round(max(0.60, min(1.50, raw_ratio)), 2)
+        bias_factors[a_name] = clipped_ratio
+        bias_info[a_name] = {
+            'factor': clipped_ratio,
+            'samples': cnt,
+            'pred_sum': round(d['pred_sum'], 1),
+            'act_sum': round(d['act_sum'], 1),
+        }
+
+    return bias_factors, bias_info
