@@ -485,9 +485,23 @@ def _resolve_model_list(models, raw_models):
             for fb_key, fb_w in FALLBACK_MODELS[m_key]:
                 if fb_key in models:
                     resolved.append((fb_key, weight * fb_w))
-    if not resolved and 'hakuba_snow' in models:
-        resolved.append(('hakuba_snow', 1.0))
+    # 該当するキーが1つも無い場合は、学習済みモデル全体の平均を自動使用する
+    if not resolved and len(models) > 0:
+        w = 1.0 / len(models)
+        resolved = [(k, w) for k in models.keys()]
     return resolved
+
+def _pick_valid_area(areas, area_idx, required_key):
+    if not areas:
+        return {}
+    cand = safe_get(areas, area_idx, None)
+    if isinstance(cand, dict) and cand.get(required_key):
+        return cand
+    for a in areas:
+        if isinstance(a, dict) and a.get(required_key):
+            return a
+    return safe_get(areas, 0, {})
+
 
 def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
     timeline = extract_forecast_timeline(forecasts, area_cfg.get('office'), area_cfg.get('area_idx', 0))
