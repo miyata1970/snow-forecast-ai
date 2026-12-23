@@ -16,7 +16,6 @@ st.set_page_config(
     layout='wide',
 )
 
-
 def _dir_to_deg(val):
     dirs = {
         '北': 0, '北北東': 22.5, '北東': 45, '東北東': 67.5,
@@ -26,7 +25,6 @@ def _dir_to_deg(val):
     }
     s = str(val).strip()
     return dirs.get(s, np.nan)
-
 
 def _train_models_from_csv():
     df = pd.read_csv('weather_history_10years_v2.csv')
@@ -96,7 +94,6 @@ def _train_models_from_csv():
 
     return models
 
-
 @st.cache_resource
 def load_ml_assets():
     models = None
@@ -112,7 +109,6 @@ def load_ml_assets():
 
     hist_medians = v2.load_hist_medians()
     return models, hist_medians
-
 
 def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cfg, upper_cache, bias_factor=1.0):
     name = area_cfg.get('name')
@@ -142,7 +138,6 @@ def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cf
                 q = round(new_snow / 4.0, 1)
                 d['slot_snows'] = {0: q, 6: q, 12: q, 18: q}
     return res_days
-
 def build_summary_df(rows_dict, show_rel=True, check_alert=False):
     records = []
     date_cols = []
@@ -167,14 +162,13 @@ def build_summary_df(rows_dict, show_rel=True, check_alert=False):
         records.append(row)
     return pd.DataFrame(records)
 
-
 def main():
-    st.title('🏔️ 積雪予報AI (v3.7 Web)')
+    st.title('🏔️ 広域BC ＆ 長野市・飯綱原 積雪予報AI (v3.8 Web)')
 
     if st.button('🔄 最新気象データに更新'):
         st.cache_data.clear()
 
-    with st.spinner('AIモデルの準備・気象庁データの解析を実行中...'):
+    with st.spinner('AIモデルの準備・気象庁データの解析・バイアス補正を実行中...'):
         models, hist_medians = load_ml_assets()
         amedas_data, obs_time = v2.fetch_latest_amedas()
         forecasts = v2.fetch_jma_forecasts()
@@ -182,7 +176,7 @@ def main():
         base_upper = ua.analyze_upper_air_from_jma(amedas_data, forecasts, 36.70)
         upper_cache[round(36.70, 1)] = base_upper
 
-              bias_factors, bias_info = lg.compute_area_bias_factors()
+        bias_factors, bias_info = lg.compute_area_bias_factors()
 
         living_rows = {}
         for l_cfg in v2.LIVING_AREAS:
@@ -199,7 +193,8 @@ def main():
         all_rows = {**living_rows, **bc_rows}
         total_rec, verified, storage_status = lg.update_and_verify_log(amedas_data, obs_time, all_rows)
 
-    st.caption(f'観測時刻: {obs_time} ｜ ログ状態: {storage_status}（累計 {total_rec}件）')
+    active_bias_cnt = len(bias_factors)
+    st.caption(f'観測時刻: {obs_time} ｜ ログ状態: {storage_status}（累計 {total_rec}件 / 自動バイアス補正適用: {active_bias_cnt}エリア）')
 
     nagano_obs = amedas_data.get('48156', {})
     n_snow = v2.safe_get(nagano_obs.get('snow', ()), 0)
@@ -268,6 +263,21 @@ def main():
             })
         st.dataframe(pd.DataFrame(u_rows), use_container_width=True, hide_index=True)
 
+        st.subheader('山域別 自動バイアス補正状況（実績ログ学習）')
+        if bias_info:
+            b_rows = []
+            for a_name, b_data in sorted(bias_info.items()):
+                b_rows.append({
+                    'エリア': a_name,
+                    '自動補正倍率': f"× {b_data['factor']:.2f}",
+                    '学習サンプル数': f"{b_data['samples']}回",
+                    '過去予測累計': f"{b_data['pred_sum']:.1f} cm",
+                    '過去実況累計': f"{b_data['act_sum']:.1f} cm",
+                })
+            st.dataframe(pd.DataFrame(b_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info('各山域の降雪実況サンプルが3件以上蓄積されると、ここに自動計算された補正倍率が表示されます（それまでは標準の ×1.00 で計算されます）。')
+
         st.subheader('過去の予測と実況の答え合わせ')
         if verified:
             v_df = pd.DataFrame(verified, columns=['エリア', '何日前予測', '予測(cm)', '実況(cm)', '誤差(cm)'])
@@ -275,7 +285,5 @@ def main():
         else:
             st.info('本日の実況突合データはまだありません（次回以降、対象日にアクセスすると自動表示されます）。')
 
-
 if __name__ == '__main__':
     main()
-
