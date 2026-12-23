@@ -278,6 +278,14 @@ def main():
         else:
             st.info('各山域の降雪実況サンプルが3件以上蓄積されると、ここに自動計算された補正倍率が表示されます（それまでは標準の ×1.00 で計算されます）。')
 
+                try:
+            ws_tmp = lg._get_gspread_worksheet()
+            if ws_tmp is not None:
+                st.link_button('📊 Googleスプレッドシート（snow_forecast_log）を直接開く', ws_tmp.spreadsheet.url)
+        except Exception:
+            pass
+
+    
         st.subheader('過去の予測と実況の答え合わせ')
         if verified:
             v_df = pd.DataFrame(verified, columns=['エリア', '何日前予測', '予測(cm)', '実況(cm)', '誤差(cm)'])
