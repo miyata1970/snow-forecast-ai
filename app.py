@@ -143,7 +143,6 @@ def predict_with_upper_air(models, hist_medians, amedas_data, forecasts, area_cf
                 d['slot_snows'] = {0: q, 6: q, 12: q, 18: q}
     return res_days
 
-
 def build_summary_df(rows_dict, show_rel=True, check_alert=False):
     records = []
     date_cols = []
@@ -260,3 +259,19 @@ def main():
                 '日付': d_str[5:],
                 'パターン判定': info.get('pattern_label', '-'),
                 '850hPa気温': f"{info.get('t850'):.1f}℃" if info.get('t850') is not None else '-',
+                '850hPa風': f"{info.get('dir_txt', '-')} ({info.get('wspd850'):.1f}m/s)" if info.get('wspd850') is not None else '-',
+                '500hPa寒気': f"{info.get('t500'):.1f}℃" if info.get('t500') is not None else '-',
+            })
+        st.dataframe(pd.DataFrame(u_rows), use_container_width=True, hide_index=True)
+
+        st.subheader('過去の予測と実況の答え合わせ')
+        if verified:
+            v_df = pd.DataFrame(verified, columns=['エリア', '何日前予測', '予測(cm)', '実況(cm)', '誤差(cm)'])
+            st.dataframe(v_df, use_container_width=True, hide_index=True)
+        else:
+            st.info('本日の実況突合データはまだありません（次回以降、対象日にアクセスすると自動表示されます）。')
+
+
+if __name__ == '__main__':
+    main()
+
