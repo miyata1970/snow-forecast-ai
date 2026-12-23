@@ -289,6 +289,7 @@ def fetch_jma_forecasts():
             print(f'[警告] 予報JSON取得失敗 ({key}): {e}')
     return forecasts
 
+
 def extract_forecast_timeline(forecasts, office_key, area_idx):
     raw = forecasts.get(office_key)
     if not raw:
@@ -321,17 +322,16 @@ def extract_forecast_timeline(forecasts, office_key, area_idx):
     wts0 = safe_get(weekly_ts, 0, {})
     wts1 = safe_get(weekly_ts, 1, {})
 
-     w_dates = list(wts0.get('timeDefines', ()))
+    w_dates = list(wts0.get('timeDefines', ()))
     wareas0 = wts0.get('areas', ())
-    wa0 = _pick_valid_area(wareas0, area_idx, 'pops')
+    wa0 = safe_get(wareas0, area_idx, safe_get(wareas0, 0, {}))
     w_pops = list(wa0.get('pops', ()))
     w_rels = list(wa0.get('reliabilities', ()))
 
-     wareas1 = wts1.get('areas', ())
-    wa1 = _pick_valid_area(wareas1, area_idx, 'tempsMin')
+    wareas1 = wts1.get('areas', ())
+    wa1 = safe_get(wareas1, area_idx, safe_get(wareas1, 0, {}))
     w_tmins = list(wa1.get('tempsMin', ()))
     w_tmaxs = list(wa1.get('tempsMax', ()))
-
     today = datetime.now().date()
     days_out = list()
 
@@ -431,6 +431,7 @@ def extract_forecast_timeline(forecasts, office_key, area_idx):
 
     return days_out
 
+
 def build_feature_row(hist_medians, amedas_data, day_info):
     row = dict(hist_medians)
 
@@ -468,54 +469,18 @@ def build_feature_row(hist_medians, amedas_data, day_info):
             row['press_diff_takada_hachijo'] = max(row.get('press_diff_takada_hachijo', 8.0), 13.5)
 
     return row
-
-FALLBACK_MODELS = {
-    'kamiichi_snow': (('hakuba_snow', 0.4), ('otari_snow', 0.3), ('nou_snow', 0.3)),
-    'ashikura_snow': (('hakuba_snow', 0.4), ('otari_snow', 0.3), ('nou_snow', 0.3)),
-    'miyamae_snow': (('shirakawa_snow', 0.4), ('nagataki_snow', 0.3), ('hakuba_snow', 0.3)),
-    'hirugano_snow': (('nagataki_snow', 0.6), ('shirakawa_snow', 0.4)),
-}
-
-def _resolve_model_list(models, raw_models):
-    resolved = []
-    for m_key, weight in raw_models:
-        if m_key in models:
-            resolved.append((m_key, weight))
-        elif m_key in FALLBACK_MODELS:
-            for fb_key, fb_w in FALLBACK_MODELS[m_key]:
-                if fb_key in models:
-                    resolved.append((fb_key, weight * fb_w))
-    # 該当するキーが1つも無い場合は、学習済みモデル全体の平均を自動使用する
-    if not resolved and len(models) > 0:
-        w = 1.0 / len(models)
-        resolved = [(k, w) for k in models.keys()]
-    return resolved
-
-def _pick_valid_area(areas, area_idx, required_key):
-    if not areas:
-        return {}
-    cand = safe_get(areas, area_idx, None)
-    if isinstance(cand, dict) and cand.get(required_key):
-        return cand
-    for a in areas:
-        if isinstance(a, dict) and a.get(required_key):
-            return a
-    return safe_get(areas, 0, {})
-
-
 def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
     timeline = extract_forecast_timeline(forecasts, area_cfg.get('office'), area_cfg.get('area_idx', 0))
     elev_diff = area_cfg.get('elev', 1000) - area_cfg.get('base_elev', 500)
     lapse_temp = -0.006 * elev_diff
     elev_gain = area_cfg.get('elev_gain', 1.0)
     snow_type = area_cfg.get('snow_type', 'neutral')
-    active_models = _resolve_model_list(models, area_cfg.get('models', ()))
 
     results = list()
     for day_info in timeline:
         feat_dict = build_feature_row(hist_medians, amedas_data, day_info)
         raw_snow = 0.0
-        for m_key, weight in active_models:
+        for m_key, weight in area_cfg.get('models', ()):
             m_pack = models.get(m_key)
             if not m_pack:
                 continue
@@ -525,7 +490,6 @@ def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
 
             pred_val = max(0.0, float(safe_get(mdl.predict(x_vec), 0, 0.0)))
             raw_snow += pred_val * weight
-
 
         alt_t_mean = day_info.get('t_mean', 0.0) + lapse_temp
         alt_t_min = day_info.get('t_min', 0.0) + lapse_temp
@@ -590,6 +554,8 @@ def predict_area_7days(models, hist_medians, amedas_data, forecasts, area_cfg):
         })
 
     return results
+
+
 def load_hist_medians():
     df = pd.read_csv('weather_history_10years_v2.csv')
     num_df = df.select_dtypes(include=(np.number,))
@@ -613,7 +579,6 @@ def main():
     amedas_data, obs_time = fetch_latest_amedas()
     forecasts = fetch_jma_forecasts()
 
-    # 1. 現在積雪深のリアルタイム表示（長野市・飯綱原）
     nagano_obs = amedas_data.get('48156', {})
     n_snow = safe_get(nagano_obs.get('snow', ()), 0)
     n_temp = safe_get(nagano_obs.get('temp', ()), 0)
@@ -627,7 +592,6 @@ def main():
     print(f'  ・長野市（市街地 / 標高418m）  : 積雪 {n_snow_str:<8} | 気温 {n_temp_str}')
     print(f'  ・飯綱原（飯綱高原 / 標高1050m）: 積雪 {iizuna_snow} cm     | 気温 {i_temp_str}  [{iizuna_src}]')
 
-    # 2. 生活・除雪別枠エリアの7日間予報＆除雪アラート
     print('\n--------------------------------------------------------------------------------')
     print('【生活・除雪エリア 週間降雪予測（cm）】 ※日降雪15cm以上または夜間10cm以上で要除雪')
     print('--------------------------------------------------------------------------------')
@@ -638,8 +602,6 @@ def main():
         if not res_days:
             continue
         header_dates = ' | '.join(f"{d.get('date')[5:]}({d.get('weekday')})" for d in res_days)
-        vals_str = ' | '.join(f"{d.get('snow'):>5.1f}cm" for d in res_days)
-        total_7d = sum(d.get('snow', 0.0) for d in res_days)
         print(f"  拠点名               | {header_dates} | 7日計")
         break
 
@@ -657,7 +619,6 @@ def main():
         alert_txt = f" 【要除雪: {', '.join(alerts)}】" if alerts else ''
         print(f"  {l_name:<18} | {vals_str} | {total_7d:>5.1f}cm{alert_txt}")
 
-    # 3. 全12山域の7日間降雪予測
     print('\n--------------------------------------------------------------------------------')
     print('【バックカントリー全12山域 7日間新雪予測（cm / 標高換算）】')
     print('--------------------------------------------------------------------------------')
@@ -684,7 +645,6 @@ def main():
         total_7d = sum(d.get('snow', 0.0) for d in res_days)
         print(f"  {label:<20} | {vals_str} | {total_7d:>5.1f}cm")
 
-    # 4. 短期（今日〜明後日）時間帯別降雪タイムライン
     print('\n--------------------------------------------------------------------------------')
     print('【短期（今日〜明後日）時間帯別 降雪タイムライン（cm）】 ※朝イチパウダー・早朝除雪の目安')
     print('--------------------------------------------------------------------------------')
@@ -717,3 +677,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
